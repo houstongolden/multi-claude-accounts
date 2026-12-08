@@ -190,7 +190,8 @@ enum Core {
         try fm.createSymbolicLink(atPath: url.path, withDestinationPath: destination)
     }
 
-    /// Signs the account app as its own app, ad hoc, with a requirement of just its bundle identifier.
+    /// Signs the account app as its own app, ad hoc. Its requirement accepts its own identifier or Anthropic's
+    /// signed Claude, because the process macOS checks is the copy of Claude the launcher becomes.
     /// Unsigned, macOS cannot match the account app to its Accessibility and Screen Recording grants,
     /// so computer use never starts. The identifier-only requirement keeps the grants across rebuilds
     /// and Claude updates. The copy of Claude inside keeps Anthropic's own signature.
@@ -199,7 +200,7 @@ enum Core {
         let task = Process()
         task.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
         task.arguments = ["--force", "--sign", "-", "--identifier", identifier,
-                          "-r=designated => identifier \"\(identifier)\"", wrapper.path]
+                          "-r=designated => identifier \"\(identifier)\" or (identifier \"com.anthropic.claudefordesktop\" and anchor apple generic and certificate leaf[subject.OU] = \"Q6L2SF6YDW\")", wrapper.path]
         task.standardOutput = FileHandle.nullDevice
         task.standardError = FileHandle.nullDevice
         try? task.run()
