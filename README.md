@@ -85,6 +85,11 @@ git clone https://github.com/houstongolden/multi-claude-accounts ~/Code/multi-cl
 | `claude-acct list` | each account and who it is signed in as |
 | `claude-acct add <name>` | add another account |
 | `claude-acct env bamfcom` | print its `CLAUDE_CONFIG_DIR` |
+| `claude-acct json` | email, plan, usage left and 14-day activity per account |
+
+The Claude Accounts window lists these accounts too. Usage left and reset times come from Claude Code's
+status line: set `statusLine` in `~/.claude/settings.json` to `cli/usage-capture` and they appear after the
+next CLI session on each account.
 
 In T3 Code, leave the default Claude provider as it is (main account). To use the second account there, add
 a Claude provider instance and set its **CLAUDE_CONFIG_DIR path** to the path from `claude-acct env bamfcom`.
