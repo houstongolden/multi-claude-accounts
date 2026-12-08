@@ -16,6 +16,7 @@ enum Routing {
     /// Folder (under ~/Library/Application Support) where each Chrome-family browser keeps its profiles.
     static let chromiumFolders: [String: String] = [
         "com.google.Chrome": "Google/Chrome",
+        "com.google.Chrome.canary": "Google/Chrome Canary",
         "com.brave.Browser": "BraveSoftware/Brave-Browser",
         "com.microsoft.edgemac": "Microsoft Edge",
         "com.vivaldi.Vivaldi": "Vivaldi",

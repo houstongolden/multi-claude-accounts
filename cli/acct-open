@@ -6,8 +6,10 @@
 url=""; for a in "$@"; do case "$a" in http://*|https://*) url="$a";; esac; done
 if [ -z "$url" ] || [ -z "${CLAUDE_ACCT_CHROME:-}" ]; then exec /usr/bin/open "$@"; fi
 pf="$(dirname "$CLAUDE_ACCT_CHROME")/chrome-profile"
+ba="$(dirname "$CLAUDE_ACCT_CHROME")/browser-app"   # e.g. "Google Chrome Canary"; default Google Chrome
+app="Google Chrome"; [ -s "$ba" ] && app="$(head -1 "$ba")"
 if [ -s "$pf" ]; then
-  exec /usr/bin/open -a "Google Chrome" --args --profile-directory="$(head -1 "$pf")" "$url"
+  exec /usr/bin/open -a "$app" --args --profile-directory="$(head -1 "$pf")" "$url"
 fi
 mkdir -p "$CLAUDE_ACCT_CHROME"
 exec /usr/bin/open -na "Google Chrome" --args --user-data-dir="$CLAUDE_ACCT_CHROME" --no-first-run "$url"
