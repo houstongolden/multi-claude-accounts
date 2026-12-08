@@ -158,64 +158,179 @@ private func compact(_ n: Int) -> String {
     }
 }
 
-// MARK: Card
+// MARK: Pairing
 
-struct CodeAccountCard: View {
-    let account: CodeAccount
+/// Pairs desktop accounts with Claude Code accounts using ~/.agent-shared/agent-config/account-tags.json.
+struct AccountTags {
+    struct Entry: Decodable { let tag: String; let email: String?; let desktopApps: [String]?; let configDirs: [String]? }
+    struct File: Decodable { let accounts: [Entry] }
+    let entries: [Entry]
+
+    static func load() -> AccountTags {
+        let url = URL(fileURLWithPath: "\(NSHomeDirectory())/.agent-shared/agent-config/account-tags.json")
+        let file = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(File.self, from: $0) }
+        return AccountTags(entries: file?.accounts ?? [])
+    }
+
+    static func norm(_ path: String) -> String {
+        (path.hasPrefix("~") ? NSHomeDirectory() + path.dropFirst() : path).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    }
+    static func squash(_ s: String) -> String { s.lowercased().filter { $0.isLetter || $0.isNumber } }
+
+    func entry(forDesktop title: String) -> Entry? { entries.first { $0.desktopApps?.contains(title) == true } }
+    func entry(forCode c: CodeAccount) -> Entry? {
+        entries.first { e in (e.configDirs ?? []).contains { Self.norm($0) == Self.norm(c.dir) } }
+            ?? entries.first { $0.email != nil && $0.email == c.email }
+    }
+
+    func code(for account: Account, in list: [CodeAccount]) -> CodeAccount? {
+        if let e = entry(forDesktop: account.title), let c = list.first(where: { entry(forCode: $0)?.tag == e.tag }) { return c }
+        if case .profile(let p) = account { return list.first { $0.name != "main" && Self.squash(p.name).contains(Self.squash($0.name)) } }
+        return list.first { $0.name == "main" }
+    }
+}
+
+struct Pair: Identifiable {
+    let account: Account?
+    let code: CodeAccount?
+    var id: String { account?.id ?? code?.id ?? "?" }
+}
+
+// MARK: Pieces for the unified card
+
+/// Weekly usage as one compact line: bar, then "% used · resets <time>".
+struct CompactWeekly: View {
+    let window: CodeAccount.Window?
+    var body: some View {
+        let used = window?.used_percentage
+        HStack(spacing: 8) {
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.secondary.opacity(0.18))
+                    if let used { Capsule().fill(usageColor(used)).frame(width: g.size.width * min(max(used / 100, 0), 1)) }
+                }
+            }.frame(height: 4)
+            Text(label(used)).font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+        }
+        .help("Weekly usage, all models")
+    }
+    private func label(_ used: Double?) -> String {
+        guard let used else { return "Weekly —" }
+        var s = "Week \(Int(used.rounded()))% used"
+        if let r = window?.resets_at { s += " · resets " + Date(timeIntervalSince1970: r).formatted(.dateTime.weekday(.abbreviated).hour()) }
+        return s
+    }
+}
+
+struct UnifiedAccountCard: View {
+    let pair: Pair
+    let tag: String?
     @ObservedObject var model: CodeAccountsModel
     @EnvironmentObject var store: Store
-    @Binding var window: TokenWindow
+    let window: TokenWindow
+    let onEdit: (Profile) -> Void
+    let onDelete: (Profile) -> Void
+    @State private var expanded = false
     @State private var showArtifacts = false
-    @State private var sessionsOpen = false
+
+    private var account: Account? { pair.account }
+    private var code: CodeAccount? { pair.code }
+    private var isRunning: Bool { account.map { store.running[$0.id] != nil } ?? false }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 12) {
-                UsageRing(window: account.rateLimits?.five_hour)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(account.email ?? "not signed in").font(.body.weight(.medium))
-                    Text("\(account.command)  ·  \(account.planLabel)").font(.caption).foregroundStyle(.secondary)
+            header
+            if let code {
+                HStack(spacing: 12) {
+                    CompactWeekly(window: code.rateLimits?.seven_day)
+                    Sparkline(values: code.activity)
                 }
-                Spacer()
-                Sparkline(values: account.activity)
-                Button("Open Claude") { openClaude() }.controlSize(.small)
+                .padding(.leading, 56)
             }
-            WeeklyBar(window: account.rateLimits?.seven_day)
+            if expanded, let code { details(code).padding(.leading, 56) }
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.045)))
+        .contentShape(Rectangle())
+        .onTapGesture { toggle() }
+    }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            Image(nsImage: icon).resizable().interpolation(.high).frame(width: 44, height: 44)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(account?.title ?? "Claude Code · \(code?.name ?? "")").font(.headline)
+                Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                HStack(spacing: 6) {
+                    Circle().fill(isRunning ? Color.green : Color.secondary.opacity(0.4)).frame(width: 7, height: 7)
+                    Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            if let code { UsageRing(window: code.rateLimits?.five_hour) }
+            if let account {
+                Button(isRunning ? "Show" : "Open") { store.open(account) }.disabled(!store.claudeInstalled)
+            } else if let code {
+                Button("Open") { CodeTool.openInTerminal(code.command) }
+            }
+            if let account { menu(account) }
+            if code != nil {
+                Button { toggle() } label: {
+                    Image(systemName: "chevron.right").rotationEffect(.degrees(expanded ? 90 : 0))
+                }.buttonStyle(.borderless).help(expanded ? "Collapse" : "Details")
+            }
+        }
+    }
+
+    private func menu(_ account: Account) -> some View {
+        Menu {
+            if isRunning {
+                Button("Quit \(account.title)") { store.quit(account) }
+                Divider()
+            }
+            Button("Show in Finder") { store.reveal(account) }
+            if case .profile(let profile) = account {
+                Button("Show Data Folder") { NSWorkspace.shared.activateFileViewerSelecting([Core.dataDir(id: profile.id)]) }
+                Divider()
+                Button("Edit…") { onEdit(profile) }
+                Button("Delete…", role: .destructive) { onDelete(profile) }.disabled(isRunning)
+            }
+        } label: { Image(systemName: "ellipsis.circle") }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+    }
+
+    private func details(_ code: CodeAccount) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
-                let t = account.tokens?[window.key]
+                let t = code.tokens?[window.key]
                 Text(t.map { "\(compact($0.total)) tokens" } ?? "—").font(.callout.weight(.semibold).monospacedDigit())
-                if let t { Text("\(compact(t.output)) output").font(.caption).foregroundStyle(.secondary) }
+                if let t { Text("\(compact(t.output)) output · \(window.rawValue)").font(.caption).foregroundStyle(.secondary) }
                 Spacer()
-                Text(account.authMethod == nil || account.authMethod == "claude.ai"
+                Text(code.authMethod == nil || code.authMethod == "claude.ai"
                      ? "API credits: none (subscription)" : "API credits: billed to API key")
-                    .font(.caption2).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(.secondary)
             }
             HStack {
                 Picker("", selection: $showArtifacts) {
-                    Image(systemName: "bubble.left.and.text.bubble.right").help("Sessions").tag(false)
-                    Image(systemName: "square.grid.2x2").help("Artifacts").tag(true)
+                    Text("Sessions").tag(false)
+                    Text("Artifacts").tag(true)
                 }
-                .pickerStyle(.segmented).labelsHidden().frame(width: 76)
-                if !showArtifacts {
-                    Button { toggleSessions() } label: {
-                        Label("Recent sessions", systemImage: sessionsOpen ? "chevron.down" : "chevron.right")
-                            .font(.caption)
-                    }.buttonStyle(.borderless)
-                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
                 Spacer()
+                Button { CodeTool.openInTerminal(code.command) } label: {
+                    Label("Open in Terminal", systemImage: "terminal")
+                }.controlSize(.small).help("Runs \(code.command)")
             }
-            if showArtifacts { artifacts } else if sessionsOpen { sessionList }
+            if showArtifacts { artifacts } else { sessionList(code) }
         }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.04)))
     }
 
-    private var sessionList: some View {
+    private func sessionList(_ code: CodeAccount) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            if let list = model.sessions[account.name] {
+            if let list = model.sessions[code.name] {
                 if list.isEmpty { Text("No sessions yet").font(.caption).foregroundStyle(.secondary) }
                 ForEach(list) { s in
-                    Button { resume(s) } label: {
+                    Button { resume(s, code) } label: {
                         HStack {
                             Text(s.title).lineLimit(1)
                             Spacer()
@@ -231,32 +346,47 @@ struct CodeAccountCard: View {
     }
 
     private var artifacts: some View {
-        VStack(spacing: 8) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                ForEach(["doc.richtext", "chart.bar.xaxis", "paintpalette"], id: \.self) { icon in
-                    Image(systemName: icon).font(.title3).foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
-                }
-            }
-            HStack {
-                Text("Artifacts from claude.ai coming soon").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button("Open claude.ai/artifacts") { openArtifacts() }.controlSize(.small)
-            }
+        HStack {
+            Text("Artifacts from claude.ai coming soon").font(.caption).foregroundStyle(.secondary)
+            Spacer()
+            Button("Open claude.ai/artifacts") { openArtifacts() }.controlSize(.small)
         }
     }
 
-    private func toggleSessions() {
-        sessionsOpen.toggle()
-        if sessionsOpen { model.loadSessions(account.name) }
+    private func toggle() {
+        guard let code else { return }
+        withAnimation(.easeOut(duration: 0.15)) { expanded.toggle() }
+        if expanded { model.loadSessions(code.name) }
     }
 
-    private var profile: Profile? {
-        account.name == "main" ? nil : store.profiles.first { $0.name.localizedCaseInsensitiveContains(account.name) }
+    private var icon: NSImage {
+        switch account {
+        case .main?: return NSWorkspace.shared.icon(forFile: Core.sourceAppPath)
+        case .profile(let profile)?: return IconMaker.preview(hex: profile.colorHex)
+        case nil: return NSWorkspace.shared.icon(forFile: "/System/Applications/Utilities/Terminal.app")
+        }
     }
 
-    /// Opens claude.ai/artifacts in the browser this account's links go to (its desktop profile's, if set).
+    private var subtitle: String {
+        var parts: [String] = []
+        if let code { parts.append(code.email ?? "not signed in"); parts.append(code.planLabel) }
+        if let tag { parts.append(tag) }
+        if parts.isEmpty, case .main? = account { parts.append("Your original Claude") }
+        return parts.joined(separator: " · ")
+    }
+
+    private var status: String {
+        var parts: [String] = [isRunning ? "Running" : "Not running"]
+        if let account {
+            if store.linkOwner == account.id { parts.append("gets sign-in links") }
+            if store.stale.contains(account.id) { parts.append(isRunning ? "updates when reopened" : "updates on next open") }
+        }
+        if let code { parts.append(code.command) }
+        return parts.joined(separator: " · ")
+    }
+
+    private var profile: Profile? { if case .profile(let p)? = account { return p }; return nil }
+
     private func openArtifacts() {
         guard let url = URL(string: "https://claude.ai/artifacts") else { return }
         if let app = profile?.browserApp {
@@ -264,44 +394,9 @@ struct CodeAccountCard: View {
         } else { NSWorkspace.shared.open(url) }
     }
 
-    private func openClaude() {
-        if account.name == "main" { store.open(.main); return }
-        if let p = profile {
-            store.open(.profile(p))
-        } else {
-            CodeTool.openInTerminal(account.command)
-        }
-    }
-
-    private func resume(_ s: CodeSession) {
-        let run = account.name == "main" ? "claude --resume \(CodeTool.quote(s.id))"
-            : "claude-acct \(CodeTool.quote(account.name)) --resume \(CodeTool.quote(s.id))"
+    private func resume(_ s: CodeSession, _ code: CodeAccount) {
+        let run = code.name == "main" ? "claude --resume \(CodeTool.quote(s.id))"
+            : "claude-acct \(CodeTool.quote(code.name)) --resume \(CodeTool.quote(s.id))"
         CodeTool.openInTerminal(s.cwd.map { "cd \(CodeTool.quote($0)) && \(run)" } ?? run)
-    }
-}
-
-struct CodeAccountsSection: View {
-    @StateObject private var model = CodeAccountsModel()
-    @State private var window: TokenWindow = .d30
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Claude Code accounts").font(.headline)
-                Spacer()
-                Picker("", selection: $window) {
-                    ForEach(TokenWindow.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
-                .help("Token totals window")
-                Button { model.refresh() } label: { Image(systemName: "arrow.clockwise") }
-                    .buttonStyle(.borderless).help("Refresh")
-            }
-            if model.loaded && model.accounts.isEmpty {
-                Text("Install the CLI switcher to see them: cli/install.sh").font(.callout).foregroundStyle(.secondary)
-            }
-            ForEach(model.accounts) { a in CodeAccountCard(account: a, model: model, window: $window) }
-        }
-        .onAppear { model.refresh() }
-        .onReceive(Timer.publish(every: 300, on: .main, in: .common).autoconnect()) { _ in model.refresh() }
     }
 }
