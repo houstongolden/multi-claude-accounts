@@ -137,7 +137,7 @@ struct WeeklyBar: View {
                     if let used { Capsule().fill(usageColor(used)).frame(width: g.size.width * min(max(used / 100, 0), 1)) }
                 }
             }.frame(height: 4)
-            Text(resetText(window) ?? "Shows after the next CLI session").font(.caption2).foregroundStyle(.secondary)
+            Text(resetText(window) ?? "Updating…").font(.caption2).foregroundStyle(.secondary)
         }
     }
 }
@@ -302,5 +302,6 @@ struct CodeAccountsSection: View {
             ForEach(model.accounts) { a in CodeAccountCard(account: a, model: model, window: $window) }
         }
         .onAppear { model.refresh() }
+        .onReceive(Timer.publish(every: 300, on: .main, in: .common).autoconnect()) { _ in model.refresh() }
     }
 }
