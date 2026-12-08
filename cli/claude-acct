@@ -78,7 +78,13 @@ except Exception: print("?")'; }
           for d in "$MAIN" "$ROOT"/*/; do d="${d%/}"; [ -d "$d" ] || continue
             n="$( [ "$d" = "$MAIN" ] && echo main || basename "$d")"
             st="$( { if [ "$d" = "$MAIN" ]; then env -u CLAUDE_CONFIG_DIR claude auth status; else CLAUDE_CONFIG_DIR="$d" claude auth status; fi; } 2>/dev/null || true)"
-            ST="$st" python3 - "$n" "$d" <<'PY2'
+            # Live usage from Claude Code's own /usage (no model call), refreshed at most every 5 minutes.
+            uf="$d/.usage-live.txt"
+            if [ -z "$(find "$uf" -mmin -5 2>/dev/null)" ]; then
+              ( cd "${TMPDIR:-/tmp}" && if [ "$d" = "$MAIN" ]; then env -u CLAUDE_CONFIG_DIR claude -p /usage; else CLAUDE_CONFIG_DIR="$d" claude -p /usage; fi ) > "$uf.tmp" 2>/dev/null \
+                && grep -q "% used" "$uf.tmp" && mv "$uf.tmp" "$uf" || rm -f "$uf.tmp"
+            fi
+            ST="$st" UT="$(cat "$uf" 2>/dev/null || true)" python3 - "$n" "$d" <<'PY2'
 import json, os, sys, time, datetime
 name, d = sys.argv[1], sys.argv[2]
 try: s = json.loads(os.environ.get("ST") or "{}")
@@ -138,6 +144,29 @@ for key, n in (("7d", 7), ("30d", 30), ("60d", 60), ("90d", 90), ("1y", 365), ("
 u = {}
 try: u = json.load(open(os.path.join(d, "usage-cache.json")))
 except Exception: pass
+def parse_reset(txt):
+    import re as _r
+    txt = _r.sub(r"\s*\(.*?\)", "", txt).strip()
+    now = datetime.datetime.now()
+    for fmt in ("%Y %b %d at %I%p", "%Y %b %d at %I:%M%p", "%Y %I%p", "%Y %I:%M%p"):
+        try: t = datetime.datetime.strptime("%d %s" % (now.year, txt), fmt)
+        except ValueError: continue
+        if "%b" in fmt:
+            if t < now - datetime.timedelta(days=1): t = t.replace(year=now.year + 1)
+        else:
+            t = now.replace(hour=t.hour, minute=t.minute, second=0, microsecond=0)
+            if t < now: t += datetime.timedelta(days=1)
+        return t.timestamp()
+    return None
+import re as _re
+live = {}
+for line in (os.environ.get("UT") or "").splitlines():
+    m = _re.match(r"\s*Current (session|week \(all models\)):\s*(\d+)% used(?:\s*·\s*resets (.+))?", line)
+    if m:
+        key = "five_hour" if m.group(1) == "session" else "seven_day"
+        live[key] = {"used_percentage": float(m.group(2)), "resets_at": parse_reset(m.group(3) or "")}
+if live:
+    u = {"rate_limits": {**(u.get("rate_limits") or {}), **live}, "at": int(time.time())}
 print(json.dumps({"name": name, "dir": d, "email": s.get("email"), "signedIn": bool(s.get("loggedIn")),
   "plan": s.get("planTier") or s.get("subscriptionType"), "authMethod": s.get("authMethod"),
   "rateLimits": u.get("rate_limits"), "usageAt": u.get("at"), "activity": days, "tokens": tokens}))
