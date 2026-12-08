@@ -20,7 +20,13 @@ enum Entry {
                 print("Claude BAMF.com is already listed; nothing changed.")
                 exit(0)
             }
-            guard store.create(name: "BAMF.com", colorHex: "#4F6D9A", browser: .usual) else {
+            let canary = "/Applications/Google Chrome Canary.app"
+            guard FileManager.default.fileExists(atPath: canary) else {
+                fputs("Install Google Chrome Canary in Applications before provisioning c2.\n", stderr)
+                exit(1)
+            }
+            let browser = BrowserChoice(appPath: canary, profileDir: "Default", label: "Google Chrome Canary")
+            guard store.create(name: "BAMF.com", colorHex: "#D48806", browser: browser) else {
                 fputs("Provisioning failed: \(store.errorMessage ?? "unknown error")\n", stderr)
                 exit(1)
             }

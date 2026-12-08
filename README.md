@@ -94,6 +94,8 @@ next CLI session on each account.
 In T3 Code, leave the default Claude provider as it is (main account). To use the second account there, add
 a Claude provider instance and set its **CLAUDE_CONFIG_DIR path** to the path from `claude-acct env bamfcom`.
 
+For Houston’s Macs, c1 uses Google Chrome and c2 (the yellow Claude BAMF.com app) uses **Google Chrome Canary**, Default profile. Install Canary in Applications before provisioning c2. Sign in to the Claude extension separately in Canary.
+
 ## Where things go
 
 - Controller: `/Applications/Claude Accounts.app` (window + menu bar item)
