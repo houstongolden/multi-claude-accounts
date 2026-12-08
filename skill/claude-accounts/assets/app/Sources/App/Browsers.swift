@@ -19,7 +19,7 @@ struct BrowserError: LocalizedError {
 
 enum Browsers {
     /// Chrome-family browsers that open, and create, a profile from `--profile-directory`. Arc does not.
-    static let canCreateProfile: Set<String> = ["com.google.Chrome", "com.brave.Browser", "com.microsoft.edgemac", "com.vivaldi.Vivaldi"]
+    static let canCreateProfile: Set<String> = ["com.google.Chrome", "com.google.Chrome.canary", "com.brave.Browser", "com.microsoft.edgemac", "com.vivaldi.Vivaldi"]
 
     /// The usual browser, then every installed browser. Chrome-family browsers with several profiles
     /// are listed once per profile, because a profile has its own sign-ins, and each can make a new one.
