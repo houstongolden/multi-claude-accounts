@@ -81,7 +81,13 @@ enum Core {
     }
 
     static func appURL(forName name: String) -> URL {
-        appsDir.appendingPathComponent("\(displayName(for: name)).app")
+        // An account app moved into /Applications (a standalone app there) wins over the managed folder.
+        let standalone = URL(fileURLWithPath: "/Applications/\(displayName(for: name)).app")
+        var isDir: ObjCBool = false
+        if !isSymlink(standalone), FileManager.default.fileExists(atPath: standalone.path, isDirectory: &isDir), isDir.boolValue {
+            return standalone
+        }
+        return appsDir.appendingPathComponent("\(displayName(for: name)).app")
     }
 
     static func runtimeApp(in wrapper: URL) -> URL {
