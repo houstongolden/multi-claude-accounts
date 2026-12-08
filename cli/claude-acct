@@ -5,6 +5,8 @@
 #   claude-acct <name> [args...]  run claude as <name>
 #   claude-acct env <name>        print the CLAUDE_CONFIG_DIR for <name> (paste into T3 Code)
 #   claude-acct list | status     show accounts and who each is signed in as
+#   claude-acct json              one JSON line per account (usage, activity, token totals)
+#   claude-acct sessions <name>   JSON list of <name>'s 10 most recent conversations
 # The main account is plain `claude` with ~/.claude: nothing here touches it.
 # Each account lives in ~/.claude-accounts/<name>. Shared pieces are symlinks into ~/.claude;
 # login (.claude.json, keychain entry), sessions, history and projects stay per account.
@@ -72,7 +74,7 @@ except Exception: print("?")'; }
           printf '%-10s %-28s %s\n' main "$(who "")" "~/.claude"
           for d in "$ROOT"/*/; do [ -d "$d" ] || continue
             printf '%-10s %-28s %s\n' "$(basename "$d")" "$(who "${d%/}")" "${d%/}"; done ;;
-  json)   # one JSON line per account: email, plan, usage (from the statusline cache) and 14-day activity
+  json)   # one JSON line per account: email, plan, auth, usage (statusline cache), 14-day activity, token totals
           for d in "$MAIN" "$ROOT"/*/; do d="${d%/}"; [ -d "$d" ] || continue
             n="$( [ "$d" = "$MAIN" ] && echo main || basename "$d")"
             st="$( { if [ "$d" = "$MAIN" ]; then env -u CLAUDE_CONFIG_DIR claude auth status; else CLAUDE_CONFIG_DIR="$d" claude auth status; fi; } 2>/dev/null || true)"
@@ -82,21 +84,95 @@ name, d = sys.argv[1], sys.argv[2]
 try: s = json.loads(os.environ.get("ST") or "{}")
 except Exception: s = {}
 days = [0]*14; today = datetime.date.today()
+# Tokens per day per conversation file, cached by (mtime, size) in <dir>/.token-cache.json so reruns only read new data.
+cpath = os.path.join(d, ".token-cache.json")
+try: cache = json.load(open(cpath))
+except Exception: cache = {}
+def scan(path):
+    per, seen = {}, set()
+    with open(path, "rb") as fh:
+        for line in fh:
+            if b'"usage"' not in line or b'"assistant"' not in line: continue
+            try: e = json.loads(line)
+            except Exception: continue
+            m = e.get("message") or {}
+            u = m.get("usage")
+            if e.get("type") != "assistant" or not u: continue
+            k = m.get("id") or e.get("requestId") or e.get("uuid")
+            if k in seen: continue  # one API reply is logged once per content block
+            seen.add(k)
+            day = (e.get("timestamp") or "")[:10]
+            if not day: continue
+            out = u.get("output_tokens") or 0
+            tot = out + sum(u.get(f) or 0 for f in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+            t = per.setdefault(day, [0, 0]); t[0] += tot; t[1] += out
+    return per
+fresh, byday = {}, {}
 # activity = conversation files touched per day (works for CLI, T3 Code and the desktop Code tab)
 for root, _, files in os.walk(os.path.join(d, "projects")):
     for f in files:
         if not f.endswith(".jsonl"): continue
-        try: i = (today - datetime.date.fromtimestamp(os.path.getmtime(os.path.join(root, f)))).days
+        p = os.path.join(root, f)
+        try: st = os.stat(p)
         except OSError: continue
+        i = (today - datetime.date.fromtimestamp(st.st_mtime)).days
         if 0 <= i < 14: days[13-i] += 1
+        c = cache.get(p)
+        if not c or c[0] != st.st_mtime or c[1] != st.st_size:
+            try: c = [st.st_mtime, st.st_size, scan(p)]
+            except OSError: continue
+        fresh[p] = c
+        for day, (t, o) in c[2].items():
+            b = byday.setdefault(day, [0, 0]); b[0] += t; b[1] += o
+if fresh != cache:
+    try:
+        tmp = cpath + ".tmp"; json.dump(fresh, open(tmp, "w")); os.replace(tmp, cpath)
+    except OSError: pass
+tokens = {}
+for key, n in (("7d", 7), ("30d", 30), ("60d", 60), ("90d", 90), ("1y", 365), ("all", None)):
+    start = None if n is None else (today - datetime.timedelta(days=n-1)).isoformat()
+    t = o = 0
+    for day, (a, b) in byday.items():
+        if start is None or day >= start: t += a; o += b
+    tokens[key] = {"total": t, "output": o}
 u = {}
 try: u = json.load(open(os.path.join(d, "usage-cache.json")))
 except Exception: pass
 print(json.dumps({"name": name, "dir": d, "email": s.get("email"), "signedIn": bool(s.get("loggedIn")),
-  "plan": s.get("planTier") or s.get("subscriptionType"), "rateLimits": u.get("rate_limits"),
-  "usageAt": u.get("at"), "activity": days}))
+  "plan": s.get("planTier") or s.get("subscriptionType"), "authMethod": s.get("authMethod"),
+  "rateLimits": u.get("rate_limits"), "usageAt": u.get("at"), "activity": days, "tokens": tokens}))
 PY2
           done ;;
-  -h|--help|help) sed -n '2,10p' "$0" ;;
+  sessions) # JSON array of the 10 most recently changed conversations: id, title, project, cwd, modified
+          n="${1:-main}"; if [ "$n" = main ]; then d="$MAIN"; else need "$n"; d="$(dir "$n")"; fi
+          python3 - "$d" <<'PY3'
+import json, os, re, sys, glob
+TAGS = re.compile(r"<([\w-]+)[^>]*>.*?</\1>", re.S)
+d = sys.argv[1]
+files = glob.glob(os.path.join(d, "projects", "*", "*.jsonl"))
+files.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+out = []
+for p in files[:10]:
+    title, cwd = None, None
+    try:
+        with open(p, "rb") as fh:
+            for i, line in enumerate(fh):
+                if i > 400 or (title and cwd): break
+                try: e = json.loads(line)
+                except Exception: continue
+                cwd = cwd or e.get("cwd")
+                if title or e.get("type") != "user" or e.get("isMeta"): continue
+                c = (e.get("message") or {}).get("content")
+                if isinstance(c, list): c = " ".join(x.get("text", "") for x in c if isinstance(x, dict) and x.get("type") == "text")
+                c = " ".join(TAGS.sub(" ", c or "").split())
+                if c and not c.startswith("<"): title = c[:60] + ("…" if len(c) > 60 else "")
+    except OSError: continue
+    out.append({"id": os.path.basename(p)[:-6], "title": title or "Untitled session",
+                "project": os.path.basename(cwd) if cwd else os.path.basename(os.path.dirname(p)),
+                "cwd": cwd, "modified": os.path.getmtime(p)})
+print(json.dumps(out))
+PY3
+          ;;
+  -h|--help|help) sed -n '2,12p' "$0" ;;
   *)      prep "$cmd"; CLAUDE_CONFIG_DIR="$(dir "$cmd")" exec claude "$@" ;;
 esac
