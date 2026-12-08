@@ -29,7 +29,7 @@ struct ClaudeAccountsApp: App {
         Window("Claude Accounts", id: "main") {
             ContentView().environmentObject(store)
         }
-        .windowResizability(.contentSize)
+        .defaultSize(width: 640, height: 720)
 
         MenuBarExtra {
             MenuBarContent().environmentObject(store)
@@ -92,16 +92,41 @@ struct ContentView: View {
     @EnvironmentObject var store: Store
     @State private var form: FormTarget?
     @State private var pendingDelete: Profile?
+    @StateObject private var code = CodeAccountsModel()
+    @State private var tokenWindow: TokenWindow = .d30
+    private let tags = AccountTags.load()
+
+    private var pairs: [Pair] {
+        var used = Set<String>()
+        var out: [Pair] = store.accounts.map { account in
+            let c = tags.code(for: account, in: code.accounts.filter { !used.contains($0.id) })
+            if let c { used.insert(c.id) }
+            return Pair(account: account, code: c)
+        }
+        out += code.accounts.filter { !used.contains($0.id) }.map { Pair(account: nil, code: $0) }
+        return out
+    }
+
+    private func tag(_ pair: Pair) -> String? {
+        (pair.code.flatMap { tags.entry(forCode: $0) } ?? pair.account.flatMap { tags.entry(forDesktop: $0.title) })?.tag
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Claude Accounts").font(.title2.weight(.semibold))
-                    Text("Each account is its own app, with its own sign-in and its own color.")
+                    Text("One card per account: desktop app and Claude Code together.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer()
+                Picker("", selection: $tokenWindow) {
+                    ForEach(TokenWindow.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
+                .help("Token totals window")
+                Button { code.refresh() } label: { Image(systemName: "arrow.clockwise") }
+                    .buttonStyle(.borderless).help("Refresh usage")
                 Button {
                     form = .new
                 } label: {
@@ -112,8 +137,6 @@ struct ContentView: View {
             }
             .padding(20)
 
-            Divider()
-
             ScrollView {
                 VStack(spacing: 8) {
                     if !store.claudeInstalled {
@@ -122,8 +145,9 @@ struct ContentView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.bottom, 4)
                     }
-                    ForEach(store.accounts) { account in
-                        AccountRow(account: account, onEdit: { form = .edit($0) }, onDelete: { pendingDelete = $0 })
+                    ForEach(pairs) { pair in
+                        UnifiedAccountCard(pair: pair, tag: tag(pair), model: code, window: tokenWindow,
+                                           onEdit: { form = .edit($0) }, onDelete: { pendingDelete = $0 })
                     }
                     if store.profiles.isEmpty && store.claudeInstalled {
                         Text("Add an account for each extra Claude login. Your original Claude stays exactly as it is.")
@@ -131,12 +155,9 @@ struct ContentView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.top, 8)
                     }
-                    CodeAccountsSection().padding(.top, 12)
                 }
                 .padding(16)
             }
-
-            Divider()
 
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 6) {
@@ -166,7 +187,9 @@ struct ContentView: View {
             }
             .padding(16)
         }
-        .frame(width: 620, height: 640)
+        .frame(minWidth: 560, idealWidth: 640, maxWidth: .infinity, minHeight: 520, idealHeight: 720, maxHeight: .infinity)
+        .onAppear { code.refresh() }
+        .onReceive(Timer.publish(every: 300, on: .main, in: .common).autoconnect()) { _ in code.refresh() }
         .sheet(item: $form) { target in
             ProfileForm(target: target).environmentObject(store)
         }
@@ -192,74 +215,6 @@ struct ContentView: View {
             return "Sign-in links currently go to another app."
         }
         return "Sign-in links currently go to \(owner.title)."
-    }
-}
-
-struct AccountRow: View {
-    @EnvironmentObject var store: Store
-    let account: Account
-    let onEdit: (Profile) -> Void
-    let onDelete: (Profile) -> Void
-
-    private var isRunning: Bool { store.running[account.id] != nil }
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(nsImage: icon).resizable().interpolation(.high).frame(width: 44, height: 44)
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text(account.title).font(.headline)
-                HStack(spacing: 6) {
-                    Circle().fill(isRunning ? Color.green : Color.secondary.opacity(0.4)).frame(width: 7, height: 7)
-                    Text(status).font(.subheadline).foregroundStyle(.secondary)
-                }
-            }
-
-            Spacer()
-
-            Button(isRunning ? "Show" : "Open") { store.open(account) }
-                .disabled(!store.claudeInstalled)
-
-            Menu {
-                if isRunning {
-                    Button("Quit \(account.title)") { store.quit(account) }
-                    Divider()
-                }
-                Button("Show in Finder") { store.reveal(account) }
-                if case .profile(let profile) = account {
-                    Button("Show Data Folder") { NSWorkspace.shared.activateFileViewerSelecting([Core.dataDir(id: profile.id)]) }
-                    Divider()
-                    Button("Edit…") { onEdit(profile) }
-                    Button("Delete…", role: .destructive) { onDelete(profile) }.disabled(isRunning)
-                }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-            }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-        }
-        .padding(12)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
-    }
-
-    private var icon: NSImage {
-        switch account {
-        case .main: return NSWorkspace.shared.icon(forFile: Core.sourceAppPath)
-        case .profile(let profile): return IconMaker.preview(hex: profile.colorHex)
-        }
-    }
-
-    private var status: String {
-        var parts: [String] = []
-        if case .main = account { parts.append("Your original Claude") }
-        parts.append(isRunning ? "Running" : "Not running")
-        if store.linkOwner == account.id { parts.append("gets sign-in links") }
-        if store.stale.contains(account.id) {
-            parts.append(isRunning ? "updates when reopened" : "updates on next open")
-        }
-        return parts.joined(separator: " · ")
     }
 }
 
