@@ -1,0 +1,76 @@
+#!/bin/bash
+# claude-acct: run the Claude Code CLI as one of several accounts.
+#   claude-acct add <name>        create account <name> (shares ~/.claude config, own login)
+#   claude-acct login <name>      sign <name> in (opens the browser; you finish it yourself)
+#   claude-acct <name> [args...]  run claude as <name>
+#   claude-acct env <name>        print the CLAUDE_CONFIG_DIR for <name> (paste into T3 Code)
+#   claude-acct list | status     show accounts and who each is signed in as
+# The main account is plain `claude` with ~/.claude: nothing here touches it.
+# Each account lives in ~/.claude-accounts/<name>. Shared pieces are symlinks into ~/.claude;
+# login (.claude.json, keychain entry), sessions, history and projects stay per account.
+set -euo pipefail
+ROOT="${CLAUDE_ACCOUNTS_HOME:-$HOME/.claude-accounts}"
+MAIN="$HOME/.claude"
+SHARED=(CLAUDE.md settings.json settings.local.json skills commands agents hooks plugins
+        output-styles scistack mcp.json dictation-dictionary.md keybindings.json statusline.sh)
+
+dir() { echo "$ROOT/$1"; }
+need() { [ -d "$(dir "$1")" ] || { echo "no account '$1' (run: claude-acct add $1)" >&2; exit 1; }; }
+
+link_shared() {
+  local d; d="$(dir "$1")"
+  for f in "${SHARED[@]}"; do
+    [ -e "$MAIN/$f" ] || continue
+    if [ -L "$d/$f" ] || [ ! -e "$d/$f" ]; then ln -sfn "$MAIN/$f" "$d/$f"
+    else echo "note: $d/$f is a real file, left alone" >&2; fi
+  done
+}
+
+# User-scope MCP servers live inside ~/.claude.json next to the login, so copy just that key over.
+sync_mcp() {
+  local j; j="$(dir "$1")/.claude.json"
+  [ -f "$HOME/.claude.json" ] || return 0
+  python3 - "$HOME/.claude.json" "$j" <<'PY' || true
+import json, os, sys
+src, dst = sys.argv[1], sys.argv[2]
+s = json.load(open(src))
+d = json.load(open(dst)) if os.path.exists(dst) else {"hasCompletedOnboarding": True}
+if d.get("mcpServers") != s.get("mcpServers", {}):
+    d["mcpServers"] = s.get("mcpServers", {})
+    tmp = dst + ".tmp"; json.dump(d, open(tmp, "w"), indent=2); os.replace(tmp, dst)
+PY
+}
+
+# Links this account opens go to its own Chrome, never the main account's browser.
+use_own_browser() {
+  local d bin; d="$(dir "$1")"; bin="$d/.bin"; mkdir -p "$bin"
+  ln -sfn "$(cd "$(dirname "$(readlink -f "$0")")" && pwd)/acct-open" "$bin/open"
+  export CLAUDE_ACCT_CHROME="$d/chrome" BROWSER="$bin/open" PATH="$bin:$PATH"
+}
+
+prep() { need "$1"; link_shared "$1"; sync_mcp "$1"; use_own_browser "$1"; }
+
+cmd="${1:-list}"; shift || true
+case "$cmd" in
+  add)    [ -n "${1:-}" ] || { echo "usage: claude-acct add <name>" >&2; exit 1; }
+          mkdir -p "$(dir "$1")"; prep "$1"; echo "account '$1' ready at $(dir "$1")"
+          echo "sign in with: claude-acct login $1" ;;
+  login)  prep "$1"; log="$(dir "$1")/.login.log"; : > "$log"
+          # Claude opens the sign-in page in the default browser itself, so watch its output for the
+          # link and open that in this account's own Chrome too. Use the window that Chrome opens.
+          ( for _ in $(seq 120); do sleep 0.5
+              u="$(LC_ALL=C grep -a -o 'https://claude\.ai/oauth/authorize[^[:space:]]*' "$log" | head -1)"
+              [ -n "$u" ] && { "$BROWSER" "$u"; break; }; done ) &
+          CLAUDE_CONFIG_DIR="$(dir "$1")" script -q "$log" claude auth login
+          rm -f "$log" ;;
+  env)    prep "$1"; echo "CLAUDE_CONFIG_DIR=$(dir "$1")"; echo "BROWSER=$BROWSER" ;;
+  list|status)
+          who() { { if [ -n "$1" ]; then CLAUDE_CONFIG_DIR="$1" claude auth status; else env -u CLAUDE_CONFIG_DIR claude auth status; fi 2>/dev/null || true; } | python3 -c 'import json,sys
+try: d=json.load(sys.stdin); print(d.get("email") or ("signed in" if d.get("loggedIn") else "not signed in"))
+except Exception: print("?")'; }
+          printf '%-10s %-28s %s\n' main "$(who "")" "~/.claude"
+          for d in "$ROOT"/*/; do [ -d "$d" ] || continue
+            printf '%-10s %-28s %s\n' "$(basename "$d")" "$(who "${d%/}")" "${d%/}"; done ;;
+  -h|--help|help) sed -n '2,10p' "$0" ;;
+  *)      prep "$cmd"; CLAUDE_CONFIG_DIR="$(dir "$cmd")" exec claude "$@" ;;
+esac

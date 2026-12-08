@@ -1,0 +1,7 @@
+#!/bin/bash
+# Opens web links in this account's own Chrome (separate --user-data-dir, so no shared cookies/logins).
+# Installed as both BROWSER and an `open` shim on PATH for non-main accounts; non-URL calls fall through.
+url=""; for a in "$@"; do case "$a" in http://*|https://*) url="$a";; esac; done
+if [ -z "$url" ] || [ -z "${CLAUDE_ACCT_CHROME:-}" ]; then exec /usr/bin/open "$@"; fi
+mkdir -p "$CLAUDE_ACCT_CHROME"
+exec /usr/bin/open -na "Google Chrome" --args --user-data-dir="$CLAUDE_ACCT_CHROME" --no-first-run "$url"
