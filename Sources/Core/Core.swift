@@ -31,6 +31,8 @@ struct LinkSettings: Codable {
     /// True once the user has turned link routing on. macOS can take the default browser away
     /// (an update, another browser), and this is how the app knows to say so.
     var wanted: Bool?
+    /// Chrome-family profile folder for the original Claude's links ("Profile 2"). nil = "Default".
+    var mainProfile: String?
 }
 
 /// Written to Contents/profile.json inside each account app. The launcher reads only this.
