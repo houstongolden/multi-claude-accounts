@@ -55,7 +55,14 @@ case "$cmd" in
   add)    [ -n "${1:-}" ] || { echo "usage: claude-acct add <name>" >&2; exit 1; }
           mkdir -p "$(dir "$1")"; prep "$1"; echo "account '$1' ready at $(dir "$1")"
           echo "sign in with: claude-acct login $1" ;;
-  login)  prep "$1"; CLAUDE_CONFIG_DIR="$(dir "$1")" exec claude auth login ;;
+  login)  prep "$1"; log="$(dir "$1")/.login.log"; : > "$log"
+          # Claude opens the sign-in page in the default browser itself, so watch its output for the
+          # link and open that in this account's own Chrome too. Use the window that Chrome opens.
+          ( for _ in $(seq 120); do sleep 0.5
+              u="$(LC_ALL=C grep -a -o 'https://claude\.ai/oauth/authorize[^[:space:]]*' "$log" | head -1)"
+              [ -n "$u" ] && { "$BROWSER" "$u"; break; }; done ) &
+          CLAUDE_CONFIG_DIR="$(dir "$1")" script -q "$log" claude auth login
+          rm -f "$log" ;;
   env)    prep "$1"; echo "CLAUDE_CONFIG_DIR=$(dir "$1")"; echo "BROWSER=$BROWSER" ;;
   list|status)
           who() { { if [ -n "$1" ]; then CLAUDE_CONFIG_DIR="$1" claude auth status; else env -u CLAUDE_CONFIG_DIR claude auth status; fi 2>/dev/null || true; } | python3 -c 'import json,sys
