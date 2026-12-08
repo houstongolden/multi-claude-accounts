@@ -59,6 +59,33 @@ Check an install at any time (read-only):
 "/Applications/Claude Accounts.app/Contents/MacOS/ClaudeAccounts" --doctor
 ```
 
+## Several Claude Code (CLI) accounts, and T3 Code
+
+The app above covers Claude Desktop. For the `claude` command line, and for tools that run it such as
+T3 Code, use `cli/claude-acct`. The main account stays plain `claude` on `~/.claude` and is never touched.
+Each extra account gets its own folder in `~/.claude-accounts/<name>` (used as `CLAUDE_CONFIG_DIR`)
+with its own login, sessions and history. The folder links back to `~/.claude` for `CLAUDE.md`, settings,
+skills, commands, hooks, plugins and `mcp.json`. User MCP servers are copied from `~/.claude.json` each time
+the account starts.
+
+Install on any Mac (also creates the `bamfcom` account):
+
+```bash
+git clone https://github.com/houstongolden/multi-claude-accounts ~/Code/multi-claude-accounts && ~/Code/multi-claude-accounts/cli/install.sh bamfcom
+```
+
+| Command | What it does |
+|---|---|
+| `claude` | main account |
+| `claude-bamfcom` | second account (any `claude` arguments work) |
+| `claude-acct login bamfcom` | sign the second account in (browser) |
+| `claude-acct list` | each account and who it is signed in as |
+| `claude-acct add <name>` | add another account |
+| `claude-acct env bamfcom` | print its `CLAUDE_CONFIG_DIR` |
+
+In T3 Code, leave the default Claude provider as it is (main account). To use the second account there, add
+a Claude provider instance and set its **CLAUDE_CONFIG_DIR path** to the path from `claude-acct env bamfcom`.
+
 ## Where things go
 
 - Controller: `/Applications/Claude Accounts.app` (window + menu bar item)
