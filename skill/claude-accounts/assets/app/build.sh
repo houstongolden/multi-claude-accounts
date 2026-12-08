@@ -27,7 +27,7 @@ swiftc -O -target "$TARGET" -parse-as-library Sources/Core/*.swift Sources/App/*
 
 cp Support/Info.plist "$APP/Contents/Info.plist"
 
-# Its own icon: the letters "CA", so it is not mistaken for one of the Claude apps.
+# Its own icon: a sunburst with two bot badges, so it is not mistaken for one of the Claude apps.
 "$APP/Contents/MacOS/ClaudeAccounts" --make-icon "$APP/Contents/Resources/AppIcon.icns" \
   || echo "note: built without an icon"
 

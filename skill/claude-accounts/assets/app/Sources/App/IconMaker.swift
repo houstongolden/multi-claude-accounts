@@ -74,52 +74,86 @@ enum IconMaker {
         return writeICNS(image: large, to: url)
     }
 
-    /// The controller's own icon: letters on a dark rounded square, so it is not mistaken for a Claude.
+    /// The controller's own icon: an orange sunburst in front of two small bot badges, on a dark rounded square.
     @discardableResult
-    static func writeMonogramICNS(_ text: String, color: NSColor, to url: URL) -> Bool {
-        guard let large = monogram(text, color: color, size: 1024) else { return false }
+    static func writeGroupICNS(to url: URL) -> Bool {
+        guard let large = groupIcon(size: 1024) else { return false }
         return writeICNS(image: large, to: url)
     }
 
-    static func monogram(_ text: String, color: NSColor, size: Int) -> CGImage? {
+    static func groupIcon(size: Int) -> CGImage? {
         guard let space = CGColorSpace(name: CGColorSpace.sRGB),
-              let context = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4,
-                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
-              let fill = color.usingColorSpace(.sRGB) else { return nil }
+              let c = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4,
+                                space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let u = CGFloat(size) / 1024
+        func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ a: CGFloat = 1) -> CGColor { CGColor(srgbRed: r, green: g, blue: b, alpha: a) }
         // The standard Mac icon shape: an 824-point rounded square on a 1024-point canvas.
-        let unit = CGFloat(size) / 1024
-        let plate = CGRect(x: 100 * unit, y: 100 * unit, width: 824 * unit, height: 824 * unit)
-        let shape = CGPath(roundedRect: plate, cornerWidth: 185 * unit, cornerHeight: 185 * unit, transform: nil)
-
-        context.saveGState()
-        context.setShadow(offset: CGSize(width: 0, height: -10 * unit), blur: 22 * unit, color: CGColor(gray: 0, alpha: 0.3))
-        context.addPath(shape)
-        context.setFillColor(fill.cgColor)
-        context.fillPath()
-        context.restoreGState()
-
-        context.saveGState()
-        context.addPath(shape)
-        context.clip()
-        let top = (fill.blended(withFraction: 0.2, of: .white) ?? fill).cgColor
-        let bottom = (fill.blended(withFraction: 0.3, of: .black) ?? fill).cgColor
-        if let gradient = CGGradient(colorsSpace: space, colors: [top, bottom] as CFArray, locations: [0, 1]) {
-            context.drawLinearGradient(gradient, start: CGPoint(x: 0, y: plate.maxY), end: CGPoint(x: 0, y: plate.minY), options: [])
+        let plate = CGRect(x: 100 * u, y: 100 * u, width: 824 * u, height: 824 * u)
+        let shape = CGPath(roundedRect: plate, cornerWidth: 185 * u, cornerHeight: 185 * u, transform: nil)
+        c.saveGState()
+        c.setShadow(offset: CGSize(width: 0, height: -10 * u), blur: 22 * u, color: CGColor(gray: 0, alpha: 0.3))
+        c.addPath(shape); c.setFillColor(rgb(0.13, 0.13, 0.16)); c.fillPath()
+        c.restoreGState()
+        c.saveGState(); c.addPath(shape); c.clip()
+        if let g = CGGradient(colorsSpace: space, colors: [rgb(0.22, 0.22, 0.27), rgb(0.09, 0.09, 0.11)] as CFArray, locations: [0, 1]) {
+            c.drawLinearGradient(g, start: CGPoint(x: 0, y: plate.maxY), end: CGPoint(x: 0, y: plate.minY), options: [])
         }
-        context.restoreGState()
+        c.restoreGState()
 
-        let plain = NSFont.systemFont(ofSize: 400 * unit, weight: .heavy)
-        let font = plain.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: 400 * unit) } ?? plain
-        let letters = NSAttributedString(string: text, attributes: [
-            .font: font,
-            .kern: -6 * unit,
-            NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(red: 1, green: 1, blue: 1, alpha: 1),
-        ])
-        let line = CTLineCreateWithAttributedString(letters)
-        let bounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
-        context.textPosition = CGPoint(x: plate.midX - bounds.midX, y: plate.midY - bounds.midY)
-        CTLineDraw(line, context)
-        return context.makeImage()
+        func badge(_ rect: CGRect, fill: CGColor, angle: CGFloat, draw: (CGRect) -> Void) {
+            c.saveGState()
+            c.translateBy(x: rect.midX, y: rect.midY); c.rotate(by: angle); c.translateBy(x: -rect.midX, y: -rect.midY)
+            c.setShadow(offset: CGSize(width: 0, height: -6 * u), blur: 16 * u, color: CGColor(gray: 0, alpha: 0.45))
+            c.addPath(CGPath(roundedRect: rect, cornerWidth: rect.width * 0.24, cornerHeight: rect.width * 0.24, transform: nil))
+            c.setFillColor(fill); c.fillPath()
+            c.setShadow(offset: .zero, blur: 0, color: nil)
+            draw(rect)
+            c.restoreGState()
+        }
+        // Back left: a pixel-style mascot on a warm sand badge.
+        badge(CGRect(x: 190 * u, y: 520 * u, width: 300 * u, height: 300 * u), fill: rgb(0.93, 0.85, 0.74), angle: 0.16) { r in
+            let px = r.width / 10
+            let cells = [(2,6),(3,6),(4,6),(5,6),(6,6),(7,6),(2,5),(7,5),(2,4),(3,4),(4,4),(5,4),(6,4),(7,4),(1,5),(8,5),(3,3),(6,3),(3,2),(6,2)]
+            c.setFillColor(rgb(0.80, 0.42, 0.30))
+            for (x, y) in cells { c.fill(CGRect(x: r.minX + CGFloat(x) * px, y: r.minY + CGFloat(y) * px, width: px, height: px)) }
+            c.setFillColor(rgb(0.15, 0.12, 0.12))
+            c.fill(CGRect(x: r.minX + 3 * px, y: r.minY + 5 * px, width: px, height: px))
+            c.fill(CGRect(x: r.minX + 6 * px, y: r.minY + 5 * px, width: px, height: px))
+        }
+        // Back right: a dark badge with a hexagon outline.
+        badge(CGRect(x: 540 * u, y: 540 * u, width: 290 * u, height: 290 * u), fill: rgb(0.20, 0.21, 0.26), angle: -0.14) { r in
+            let path = CGMutablePath()
+            for i in 0..<6 {
+                let a = CGFloat(i) * .pi / 3 + .pi / 6
+                let p = CGPoint(x: r.midX + cos(a) * r.width * 0.3, y: r.midY + sin(a) * r.width * 0.3)
+                i == 0 ? path.move(to: p) : path.addLine(to: p)
+            }
+            path.closeSubpath()
+            c.addPath(path); c.setStrokeColor(rgb(0.62, 0.66, 0.78)); c.setLineWidth(r.width * 0.07); c.setLineJoin(.round); c.strokePath()
+            c.setFillColor(rgb(0.62, 0.66, 0.78))
+            c.fillEllipse(in: CGRect(x: r.midX - r.width * 0.07, y: r.midY - r.width * 0.07, width: r.width * 0.14, height: r.width * 0.14))
+        }
+        // Front: an orange sunburst of tapered rays.
+        let center = CGPoint(x: 512 * u, y: 400 * u)
+        c.saveGState()
+        c.setShadow(offset: CGSize(width: 0, height: -8 * u), blur: 24 * u, color: CGColor(gray: 0, alpha: 0.5))
+        c.beginTransparencyLayer(auxiliaryInfo: nil)
+        c.setFillColor(rgb(0.85, 0.47, 0.34))
+        let rays = 12
+        for i in 0..<rays {
+            let a = CGFloat(i) / CGFloat(rays) * 2 * .pi + 0.13
+            let len = (i % 2 == 0 ? 250 : 205) * u, w = 30 * u
+            let ray = CGMutablePath()
+            ray.move(to: CGPoint(x: 0, y: -w)); ray.addLine(to: CGPoint(x: len - w, y: -w * 0.55))
+            ray.addArc(center: CGPoint(x: len - w, y: 0), radius: w * 0.55, startAngle: -.pi / 2, endAngle: .pi / 2, clockwise: false)
+            ray.addLine(to: CGPoint(x: 0, y: w)); ray.closeSubpath()
+            var t = CGAffineTransform(translationX: center.x, y: center.y).rotated(by: a)
+            if let p = ray.copy(using: &t) { c.addPath(p); c.fillPath() }
+        }
+        c.fillEllipse(in: CGRect(x: center.x - 60 * u, y: center.y - 60 * u, width: 120 * u, height: 120 * u))
+        c.endTransparencyLayer()
+        c.restoreGState()
+        return c.makeImage()
     }
 
     private static func writeICNS(image large: CGImage, to url: URL) -> Bool {
