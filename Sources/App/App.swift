@@ -131,6 +131,7 @@ struct ContentView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.top, 8)
                     }
+                    CodeAccountsSection().padding(.top, 12)
                 }
                 .padding(16)
             }
