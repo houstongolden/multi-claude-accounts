@@ -53,14 +53,7 @@ enum Routing {
 
     /// The browser for links that do not belong to an account. Never one of our own apps.
     static func fallbackBrowser() -> URL {
-        if let saved = loadSettings()?.fallbackBrowser, FileManager.default.fileExists(atPath: saved) {
-            let url = URL(fileURLWithPath: saved)
-            if !isOurs(url) { return url }
-        }
-        if let other = NSWorkspace.shared.urlsForApplications(toOpen: webProbe).first(where: { !isOurs($0) }) {
-            return other
-        }
-        return URL(fileURLWithPath: "/Applications/Safari.app")
+        return URL(fileURLWithPath: "/Applications/Google Chrome.app")
     }
 
     static func executablePath(ofPID pid: pid_t) -> String {
@@ -111,9 +104,7 @@ enum Routing {
         NSWorkspace.shared.open([url], withApplicationAt: decision.browser, configuration: NSWorkspace.OpenConfiguration()) { _, error in
             guard let error else { return }
             log("could not open in \(decision.browser.lastPathComponent): \(error.localizedDescription)")
-            // Last resort so a link is never swallowed.
-            let safari = URL(fileURLWithPath: "/Applications/Safari.app")
-            NSWorkspace.shared.open([url], withApplicationAt: safari, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
+
         }
     }
 
