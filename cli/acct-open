@@ -1,7 +1,13 @@
 #!/bin/bash
-# Opens web links in this account's own Chrome (separate --user-data-dir, so no shared cookies/logins).
-# Installed as both BROWSER and an `open` shim on PATH for non-main accounts; non-URL calls fall through.
+# Opens web links for a non-main account in that account's profile of your EXISTING Chrome
+# (so sign-ins and OAuth land in the window you already use, no extra blank Chrome).
+# The profile comes from <account dir>/chrome-profile (e.g. "Profile 3"); without it, the old
+# separate --user-data-dir Chrome is used. Installed as BROWSER and an `open` shim; non-URL calls fall through.
 url=""; for a in "$@"; do case "$a" in http://*|https://*) url="$a";; esac; done
 if [ -z "$url" ] || [ -z "${CLAUDE_ACCT_CHROME:-}" ]; then exec /usr/bin/open "$@"; fi
+pf="$(dirname "$CLAUDE_ACCT_CHROME")/chrome-profile"
+if [ -s "$pf" ]; then
+  exec /usr/bin/open -a "Google Chrome" --args --profile-directory="$(head -1 "$pf")" "$url"
+fi
 mkdir -p "$CLAUDE_ACCT_CHROME"
 exec /usr/bin/open -na "Google Chrome" --args --user-data-dir="$CLAUDE_ACCT_CHROME" --no-first-run "$url"
