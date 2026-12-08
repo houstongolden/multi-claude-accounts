@@ -7,7 +7,7 @@ import Darwin
 //
 //   Claude Work.app/Contents/
 //     Info.plist            copy of Claude's, with its own id, display name and icon
-//     profile.json          which data folder this account uses
+//     Resources/profile.json which data folder this account uses
 //     MacOS/launcher        starts Claude with --user-data-dir=<this account's folder>
 //     MacOS/Claude       -> Runtime/Claude.payload/Contents/MacOS/Claude   (symlink)
 //     Frameworks         -> Runtime/Claude.payload/Contents/Frameworks     (symlink)
@@ -35,7 +35,7 @@ struct LinkSettings: Codable {
     var mainProfile: String?
 }
 
-/// Written to Contents/profile.json inside each account app. The launcher reads only this.
+/// Written to Contents/Resources/profile.json inside each account app (Contents/profile.json before). The launcher reads only this.
 struct LaunchConfig: Codable {
     var id: String
     var displayName: String
@@ -188,6 +188,22 @@ enum Core {
         let fm = FileManager.default
         if (try? fm.attributesOfItem(atPath: url.path)) != nil { try fm.removeItem(at: url) }
         try fm.createSymbolicLink(atPath: url.path, withDestinationPath: destination)
+    }
+
+    /// Signs the account app as its own app, ad hoc, with a requirement of just its bundle identifier.
+    /// Unsigned, macOS cannot match the account app to its Accessibility and Screen Recording grants,
+    /// so computer use never starts. The identifier-only requirement keeps the grants across rebuilds
+    /// and Claude updates. The copy of Claude inside keeps Anthropic's own signature.
+    static func sign(wrapper: URL, id: String) {
+        let identifier = profileBundlePrefix + id
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+        task.arguments = ["--force", "--sign", "-", "--identifier", identifier,
+                          "-r=designated => identifier \"\(identifier)\"", wrapper.path]
+        task.standardOutput = FileHandle.nullDevice
+        task.standardError = FileHandle.nullDevice
+        try? task.run()
+        task.waitUntilExit()
     }
 
     static let lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"

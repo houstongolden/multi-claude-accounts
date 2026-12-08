@@ -19,7 +19,7 @@ Command-Tab entry, startable from the Dock with no arguments.
 ```
 Claude Work.app/Contents/
   Info.plist          Claude's own Info.plist with a new identifier, display name and icon
-  profile.json        the data folder for this account
+  Resources/profile.json  the data folder for this account (the app is signed ad hoc as itself)
   MacOS/launcher      refreshes the copy below if Claude was updated, then execs MacOS/Claude
   MacOS/Claude     -> Runtime/Claude.payload/Contents/MacOS/Claude
   Frameworks       -> Runtime/Claude.payload/Contents/Frameworks

@@ -21,7 +21,8 @@ guard _NSGetExecutablePath(&pathBuffer, &pathSize) == 0 else { fail("Could not w
 let launcherURL = URL(fileURLWithPath: String(cString: pathBuffer)).resolvingSymlinksInPath()
 let wrapper = launcherURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
 
-guard let configData = try? Data(contentsOf: wrapper.appendingPathComponent("Contents/profile.json")),
+guard let configData = (try? Data(contentsOf: wrapper.appendingPathComponent("Contents/Resources/profile.json")))
+        ?? (try? Data(contentsOf: wrapper.appendingPathComponent("Contents/profile.json"))),
       let config = try? JSONDecoder().decode(LaunchConfig.self, from: configData) else {
     fail("This account app has lost its settings. Open Claude Accounts and recreate it.")
 }
@@ -32,6 +33,7 @@ if Core.runningPIDs(wrapper: wrapper).isEmpty, Core.needsRuntimeSync(wrapper: wr
     do {
         try Core.syncRuntime(wrapper: wrapper, source: source)
         try Core.writeSkeleton(wrapper: wrapper, id: config.id, displayName: config.displayName)
+        Core.sign(wrapper: wrapper, id: config.id)
     } catch {
         // Keep going with the copy we already have, if there is one.
         FileHandle.standardError.write("claude-accounts: refresh skipped: \(error.localizedDescription)\n".data(using: .utf8)!)

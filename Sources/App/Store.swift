@@ -383,7 +383,8 @@ final class Store: ObservableObject {
                                   dataDir: Core.dataDir(id: profile.id).path, sourceApp: Core.sourceAppPath)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(config).write(to: contents.appendingPathComponent("profile.json"), options: .atomic)
+        try encoder.encode(config).write(to: contents.appendingPathComponent("Resources/profile.json"), options: .atomic)
+        try? fm.removeItem(at: contents.appendingPathComponent("profile.json"))
 
         let icon = contents.appendingPathComponent("Resources/AppIcon.icns")
         try? fm.removeItem(at: icon)
@@ -393,6 +394,9 @@ final class Store: ObservableObject {
             try Core.syncRuntime(wrapper: wrapper, source: Core.sourceApp)
         }
         try Core.writeSkeleton(wrapper: wrapper, id: profile.id, displayName: config.displayName)
+
+        // Sign the account app as itself, so macOS privacy grants (Accessibility, Screen Recording) stick.
+        Core.sign(wrapper: wrapper, id: profile.id)
 
         // Tell macOS the app changed so the Dock, Spotlight and Finder pick up the name and icon.
         try? fm.setAttributes([.modificationDate: Date()], ofItemAtPath: wrapper.path)
