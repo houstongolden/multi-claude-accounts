@@ -1,0 +1,19 @@
+#!/bin/bash
+# chrome-profile-label "Profile 3" "c2 · Claude bamf.com" "#D48806"
+# Renames a Chrome profile and sets its theme color. Waits for Chrome to quit (Chrome overwrites these files while running).
+DIR="${1:?}"; NAME="${2:?}"; HEX="${3:?}"; CH="$HOME/Library/Application Support/Google/Chrome"
+while pgrep -xq "Google Chrome"; do sleep 20; done
+cp "$CH/Local State" "$CH/Local State.bak-label-$(date +%Y%m%d%H%M)"
+cp "$CH/$DIR/Preferences" "$CH/$DIR/Preferences.bak-label-$(date +%Y%m%d%H%M)"
+/usr/bin/python3 - "$CH" "$DIR" "$NAME" "$HEX" <<'Q'
+import json,sys
+ch,d,name,hx=sys.argv[1:]; argb=int("FF"+hx.lstrip("#"),16)-(1<<32)
+ls=json.load(open(f"{ch}/Local State")); p=ls["profile"]["info_cache"][d]
+p.update(name=name,is_using_default_name=False,default_avatar_fill_color=argb,profile_highlight_color=argb,profile_color_seed=argb)
+json.dump(ls,open(f"{ch}/Local State","w"))
+pr=json.load(open(f"{ch}/{d}/Preferences"))
+pr.setdefault("profile",{})["name"]=name
+pr.setdefault("browser",{}).setdefault("theme",{}).update(user_color=argb,color_variant=1)
+json.dump(pr,open(f"{ch}/{d}/Preferences","w"))
+print("labeled",d,name)
+Q
