@@ -9,6 +9,7 @@
 # Each account lives in ~/.claude-accounts/<name>. Shared pieces are symlinks into ~/.claude;
 # login (.claude.json, keychain entry), sessions, history and projects stay per account.
 set -euo pipefail
+export PATH="$HOME/.local/bin:$PATH"   # same claude as your terminal, also when started from the app
 ROOT="${CLAUDE_ACCOUNTS_HOME:-$HOME/.claude-accounts}"
 MAIN="$HOME/.claude"
 SHARED=(CLAUDE.md settings.json settings.local.json skills commands agents hooks plugins
@@ -71,6 +72,31 @@ except Exception: print("?")'; }
           printf '%-10s %-28s %s\n' main "$(who "")" "~/.claude"
           for d in "$ROOT"/*/; do [ -d "$d" ] || continue
             printf '%-10s %-28s %s\n' "$(basename "$d")" "$(who "${d%/}")" "${d%/}"; done ;;
+  json)   # one JSON line per account: email, plan, usage (from the statusline cache) and 14-day activity
+          for d in "$MAIN" "$ROOT"/*/; do d="${d%/}"; [ -d "$d" ] || continue
+            n="$( [ "$d" = "$MAIN" ] && echo main || basename "$d")"
+            st="$( { if [ "$d" = "$MAIN" ]; then env -u CLAUDE_CONFIG_DIR claude auth status; else CLAUDE_CONFIG_DIR="$d" claude auth status; fi; } 2>/dev/null || true)"
+            ST="$st" python3 - "$n" "$d" <<'PY2'
+import json, os, sys, time, datetime
+name, d = sys.argv[1], sys.argv[2]
+try: s = json.loads(os.environ.get("ST") or "{}")
+except Exception: s = {}
+days = [0]*14; today = datetime.date.today()
+# activity = conversation files touched per day (works for CLI, T3 Code and the desktop Code tab)
+for root, _, files in os.walk(os.path.join(d, "projects")):
+    for f in files:
+        if not f.endswith(".jsonl"): continue
+        try: i = (today - datetime.date.fromtimestamp(os.path.getmtime(os.path.join(root, f)))).days
+        except OSError: continue
+        if 0 <= i < 14: days[13-i] += 1
+u = {}
+try: u = json.load(open(os.path.join(d, "usage-cache.json")))
+except Exception: pass
+print(json.dumps({"name": name, "dir": d, "email": s.get("email"), "signedIn": bool(s.get("loggedIn")),
+  "plan": s.get("planTier") or s.get("subscriptionType"), "rateLimits": u.get("rate_limits"),
+  "usageAt": u.get("at"), "activity": days}))
+PY2
+          done ;;
   -h|--help|help) sed -n '2,10p' "$0" ;;
   *)      prep "$cmd"; CLAUDE_CONFIG_DIR="$(dir "$cmd")" exec claude "$@" ;;
 esac
