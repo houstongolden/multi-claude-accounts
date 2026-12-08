@@ -70,14 +70,17 @@ final class Store: ObservableObject {
 
     private var observers: [NSObjectProtocol] = []
     private var timer: Timer?
+    private let provisioningOnly: Bool
 
     var accounts: [Account] { [.main] + profiles.map(Account.profile) }
     var claudeInstalled: Bool { FileManager.default.fileExists(atPath: Core.sourceAppPath) }
 
-    init() {
+    init(provisioningOnly: Bool = false) {
+        self.provisioningOnly = provisioningOnly
         linksFollowFocus = UserDefaults.standard.object(forKey: "linksFollowFocus") as? Bool ?? true
         opensAtLogin = SMAppService.mainApp.status == .enabled
         load()
+        if provisioningOnly { return }
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
                      NSWorkspace.didActivateApplicationNotification] {
@@ -274,6 +277,12 @@ final class Store: ObservableObject {
 
     func create(name: String, colorHex: String, browser: BrowserChoice) -> Bool {
         guard claudeInstalled else { errorMessage = CoreError.claudeMissing.localizedDescription; return false }
+        if let problem = nameProblem(name) { errorMessage = problem; return false }
+        let wrapper = Core.appURL(forName: name.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard !FileManager.default.fileExists(atPath: wrapper.path) else {
+            errorMessage = "An app already exists at \(wrapper.path). Nothing was changed."
+            return false
+        }
         var profile = Profile(id: String(UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(8)).lowercased(),
                               name: name.trimmingCharacters(in: .whitespacesAndNewlines), colorHex: colorHex,
                               browserApp: browser.appPath, browserProfile: browser.profileDir)
@@ -282,7 +291,7 @@ final class Store: ObservableObject {
             let made = try makeBrowserProfile(browser, for: &profile)
             profiles.append(profile)
             try save()
-            refresh()
+            if !provisioningOnly { refresh() }
             if made, let app = profile.browserApp, let dir = profile.browserProfile { Browsers.openProfile(appPath: app, dir: dir) }
             return true
         } catch {
@@ -383,7 +392,8 @@ final class Store: ObservableObject {
                                   dataDir: Core.dataDir(id: profile.id).path, sourceApp: Core.sourceAppPath)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(config).write(to: contents.appendingPathComponent("profile.json"), options: .atomic)
+        try encoder.encode(config).write(to: contents.appendingPathComponent("Resources/profile.json"), options: .atomic)
+        try? fm.removeItem(at: contents.appendingPathComponent("profile.json"))
 
         let icon = contents.appendingPathComponent("Resources/AppIcon.icns")
         try? fm.removeItem(at: icon)
@@ -393,6 +403,9 @@ final class Store: ObservableObject {
             try Core.syncRuntime(wrapper: wrapper, source: Core.sourceApp)
         }
         try Core.writeSkeleton(wrapper: wrapper, id: profile.id, displayName: config.displayName)
+
+        // Sign the account app as itself, so macOS privacy grants (Accessibility, Screen Recording) stick.
+        Core.sign(wrapper: wrapper, id: profile.id)
 
         // Tell macOS the app changed so the Dock, Spotlight and Finder pick up the name and icon.
         try? fm.setAttributes([.modificationDate: Date()], ofItemAtPath: wrapper.path)

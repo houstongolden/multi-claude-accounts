@@ -13,6 +13,20 @@ enum Entry {
         if arguments.count == 2, arguments[1] == "--doctor" {
             exit(Doctor.run())
         }
+        // Headless, additive provisioning for the mapped c2 desktop account.
+        if arguments.count == 2, arguments[1] == "--provision-desktop-c2" {
+            let store = Store(provisioningOnly: true)
+            if store.profiles.contains(where: { Core.displayName(for: $0.name).caseInsensitiveCompare("Claude BAMF.com") == .orderedSame }) {
+                print("Claude BAMF.com is already listed; nothing changed.")
+                exit(0)
+            }
+            guard store.create(name: "BAMF.com", colorHex: "#4F6D9A", browser: .usual) else {
+                fputs("Provisioning failed: \(store.errorMessage ?? "unknown error")\n", stderr)
+                exit(1)
+            }
+            print("Created signed-out Claude BAMF.com desktop account.")
+            exit(0)
+        }
         // Troubleshooting helper: ClaudeAccounts --browsers  (what "Open links in" offers)
         if arguments.count == 2, arguments[1] == "--browsers" {
             Browsers.choices().forEach { print($0.label) }
