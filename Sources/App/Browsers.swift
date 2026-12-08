@@ -67,8 +67,9 @@ enum Browsers {
     /// Opens a window of that browser profile, so the user sees it and can sign in there.
     static func openProfile(appPath: String, dir: String) {
         let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        task.arguments = ["-n", "-a", appPath, "--args", "--profile-directory=\(dir)"]
+        guard let executable = Bundle(path: appPath)?.executableURL else { return }
+        task.executableURL = executable
+        task.arguments = [ "--profile-directory=\(dir)"]
         try? task.run()
     }
 }
