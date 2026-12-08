@@ -68,6 +68,9 @@ with its own login, sessions and history. The folder links back to `~/.claude` f
 skills, commands, hooks, plugins and `mcp.json`. User MCP servers are copied from `~/.claude.json` each time
 the account starts.
 
+Links an extra account opens (sign-in, connector pages) go to that account's own Chrome window, which uses
+its own `--user-data-dir` in `~/.claude-accounts/<name>/chrome`. It never sees the main account's cookies.
+
 Install on any Mac (also creates the `bamfcom` account):
 
 ```bash

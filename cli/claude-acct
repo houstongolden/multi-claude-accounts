@@ -41,7 +41,14 @@ if d.get("mcpServers") != s.get("mcpServers", {}):
 PY
 }
 
-prep() { need "$1"; link_shared "$1"; sync_mcp "$1"; }
+# Links this account opens go to its own Chrome, never the main account's browser.
+use_own_browser() {
+  local d bin; d="$(dir "$1")"; bin="$d/.bin"; mkdir -p "$bin"
+  ln -sfn "$(cd "$(dirname "$(readlink -f "$0")")" && pwd)/acct-open" "$bin/open"
+  export CLAUDE_ACCT_CHROME="$d/chrome" BROWSER="$bin/open" PATH="$bin:$PATH"
+}
+
+prep() { need "$1"; link_shared "$1"; sync_mcp "$1"; use_own_browser "$1"; }
 
 cmd="${1:-list}"; shift || true
 case "$cmd" in
@@ -49,7 +56,7 @@ case "$cmd" in
           mkdir -p "$(dir "$1")"; prep "$1"; echo "account '$1' ready at $(dir "$1")"
           echo "sign in with: claude-acct login $1" ;;
   login)  prep "$1"; CLAUDE_CONFIG_DIR="$(dir "$1")" exec claude auth login ;;
-  env)    need "$1"; echo "CLAUDE_CONFIG_DIR=$(dir "$1")" ;;
+  env)    prep "$1"; echo "CLAUDE_CONFIG_DIR=$(dir "$1")"; echo "BROWSER=$BROWSER" ;;
   list|status)
           who() { { if [ -n "$1" ]; then CLAUDE_CONFIG_DIR="$1" claude auth status; else env -u CLAUDE_CONFIG_DIR claude auth status; fi 2>/dev/null || true; } | python3 -c 'import json,sys
 try: d=json.load(sys.stdin); print(d.get("email") or ("signed in" if d.get("loggedIn") else "not signed in"))
