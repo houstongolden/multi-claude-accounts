@@ -94,7 +94,8 @@ enum Routing {
     }
 
     static func open(_ url: URL, with decision: Decision) {
-        if let profileDir = decision.profileDir {
+        // Dedicated Canary receives an ordinary URL-open event even when already running.
+        if let profileDir = decision.profileDir, Bundle(url: decision.browser)?.bundleIdentifier != "com.google.Chrome.canary" {
             // Chrome-family browsers pick the profile from this argument, also when already running.
             let task = Process()
             task.executableURL = URL(fileURLWithPath: "/usr/bin/open")
