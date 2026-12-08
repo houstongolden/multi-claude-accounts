@@ -4,10 +4,10 @@ import AppKit
 @main
 enum Entry {
     static func main() {
-        // Build-time helper: ClaudeAccounts --make-icon /path/to/out.icns  (this app's own "CA" icon)
+        // Build-time helper: ClaudeAccounts --make-icon /path/to/out.icns  (this app's own icon)
         let arguments = CommandLine.arguments
         if arguments.count == 3, arguments[1] == "--make-icon" {
-            exit(IconMaker.writeMonogramICNS("CA", color: NSColor(hex: "#3A3A44"), to: URL(fileURLWithPath: arguments[2])) ? 0 : 1)
+            exit(IconMaker.writeGroupICNS(to: URL(fileURLWithPath: arguments[2])) ? 0 : 1)
         }
         // Troubleshooting helper: ClaudeAccounts --doctor
         if arguments.count == 2, arguments[1] == "--doctor" {
