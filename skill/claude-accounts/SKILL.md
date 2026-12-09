@@ -1,10 +1,21 @@
 ---
 name: claude-accounts
-description: Build and install "Claude Accounts", a small local Mac app that runs several Claude Desktop accounts side by side, each as its own app with its own sign-in, Dock icon and color of the Claude logo. Use this whenever someone on a Mac wants to use two or more Claude accounts at once (work and personal, one per client), is tired of logging out and back in to switch Claude accounts, asks for their own version of Multi-Claude, DoubleClaude or Parall for Claude, or wants to fix, update, check or remove an existing Claude Accounts install. macOS only.
+description: Set up, check, update or remove multiple Claude Desktop and Claude Code accounts on a Mac. Includes the repeatable CLI setup/status flow, separate c2 Canary browser, native app doctor and personal OAuth handoff. macOS only.
 compatibility: macOS 13 or later with Claude Desktop installed at /Applications/Claude.app, the Xcode Command Line Tools, and a shell tool to run the build. Not for Windows or Linux.
 ---
 
 # Claude Accounts
+
+## Houston's repeatable setup (Mini and other Macs)
+
+Use the existing project checkout at `~/Code/multi-claude-accounts`; clone it there on another Mac. Check `git status` and the existing Claude account apps and processes before changing anything. Do not copy credentials or session folders between accounts or Macs. Do not quit a running Claude session.
+
+1. Run `~/Code/multi-claude-accounts/cli/install.sh bamfcom`. It backs up any CLI wrapper it must replace under `~/.claude-accounts/setup-backups`, leaves an existing account's login and sessions untouched, and can be rerun. It requires the full checkout because the browser helper is local.
+2. Run `~/Code/multi-claude-accounts/cli/install.sh --status`. This reads Claude Code auth status, Canary availability, yellow c2 native app state, and the native `--doctor` output. Resolve any `PROBLEM` before claiming success. The account folder is local to each Mac.
+3. If the controller is missing, run `./build.sh install` from the repo, then open Claude Accounts. Create **BAMF.com** in yellow `#D48806` only if absent; keep the original Claude as c1. Choose Google Chrome Canary for c2 links, using its Default profile. Preserve an existing app and profile.
+4. Personal OAuth is a native-app handoff: Houston opens the c2 Claude app and completes sign-in in Canary. For CLI sign-in, `claude-acct login bamfcom` opens OAuth; Houston completes it. Never copy tokens, cookies, Keychain entries, `.claude.json`, or session directories to another account or Mac. Rerun status and doctor after sign-in.
+
+On each Mac, clone/update the same repo and run the same entry point. Do not migrate sign-in state; sign in separately on that Mac. Keep the Claude Accounts controller running for `claude://` link routing. The shared agent skill is this project-owned skill, linked into the shared skill registry; do not make another copy.
 
 This skill carries the complete source of a small Mac app, in `assets/app/`. Your job is to build it on
 the user's Mac, install it, help them create their accounts, and check that it works. The app is already

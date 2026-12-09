@@ -65,8 +65,8 @@ The app above covers Claude Desktop. For the `claude` command line, and for tool
 T3 Code, use `cli/claude-acct`. The main account stays plain `claude` on `~/.claude` and is never touched.
 Each extra account gets its own folder in `~/.claude-accounts/<name>` (used as `CLAUDE_CONFIG_DIR`)
 with its own login, sessions and history. The folder links back to `~/.claude` for `CLAUDE.md`, settings,
-skills, commands, hooks, plugins and `mcp.json`. User MCP servers are copied from `~/.claude.json` each time
-the account starts.
+skills, commands, hooks, plugins and `mcp.json`. User-scope MCP configuration inside
+`~/.claude.json` stays account-local; configure and authorize those connections separately.
 
 Links an extra account opens (sign-in, connector pages) go to that account's own Chrome window, which uses
 its own `--user-data-dir` in `~/.claude-accounts/<name>/chrome`. It never sees the main account's cookies.
@@ -74,7 +74,9 @@ its own `--user-data-dir` in `~/.claude-accounts/<name>/chrome`. It never sees t
 Install on any Mac (also creates the `bamfcom` account):
 
 ```bash
-git clone https://github.com/houstongolden/multi-claude-accounts ~/Code/multi-claude-accounts && ~/Code/multi-claude-accounts/cli/install.sh bamfcom
+git clone https://github.com/houstongolden/multi-claude-accounts ~/Code/multi-claude-accounts
+~/Code/multi-claude-accounts/cli/install.sh bamfcom
+~/Code/multi-claude-accounts/cli/install.sh --status
 ```
 
 | Command | What it does |
@@ -95,6 +97,8 @@ In T3 Code, leave the default Claude provider as it is (main account). To use th
 a Claude provider instance and set its **CLAUDE_CONFIG_DIR path** to the path from `claude-acct env bamfcom`.
 
 For Houston’s Macs, c1 uses Google Chrome and c2 (the yellow Claude BAMF.com app) uses **Google Chrome Canary**, Default profile. Install Canary in Applications before provisioning c2. Sign in to the Claude extension separately in Canary.
+
+The setup command is safe to rerun: it backs up CLI wrappers before replacing them and leaves an existing account's login and sessions alone. `--status` reads CLI identities, Canary, the yellow native app, and Claude Accounts' doctor output. If the native controller is missing, run `./build.sh install` from this checkout and create **BAMF.com** (`#D48806`) in its window. Houston completes the personal sign-in in the c2 app and Canary; CLI sign-in uses `claude-acct login bamfcom`. On each Mac, install and sign in separately. Do not copy tokens, cookies, Keychain items, `.claude.json`, or session folders between accounts or Macs.
 
 ## Where things go
 
