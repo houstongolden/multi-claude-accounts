@@ -85,7 +85,12 @@ enum Doctor {
             print("  running: \(pids.isEmpty ? "no" : "yes (pid \(pids.map(String.init).joined(separator: ", ")))")")
             print("  data folder: \(Core.dataDir(id: profile.id).path)\(fm.fileExists(atPath: Core.dataDir(id: profile.id).path) ? "" : " (missing)")")
             if handlers.contains(payload.standardizedFileURL.path) {
-                problem("macOS has the inner copy registered for claude:// links. Run: \"\(Core.lsregister)\" -u \"\(payload.path)\"")
+                let selected = NSWorkspace.shared.urlForApplication(toOpen: probe)?.standardizedFileURL.path
+                if selected == payload.standardizedFileURL.path {
+                    problem("macOS sends claude:// links to the inner copy. Run: \"\(Core.lsregister)\" -u \"\(payload.path)\"")
+                } else {
+                    print("  note: macOS also lists the inner copy for claude:// links; the selected handler is the account app.")
+                }
             }
         }
 
