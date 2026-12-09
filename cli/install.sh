@@ -29,7 +29,9 @@ import json, os, sys
 try: profiles = json.load(open(sys.argv[1]))
 except (OSError, ValueError): profiles = []
 p = next((p for p in profiles if p.get('name') == 'BAMF.com'), None)
-if p and p.get('colorHex', '').lower() == '#d48806' and os.path.isdir('/Applications/Claude BAMF.com.app'):
+app_dirs = ['/Applications', os.path.expanduser('~/Applications/Claude Accounts')]
+installed = any(os.path.isdir(os.path.join(d, 'Claude BAMF.com.app')) for d in app_dirs)
+if p and p.get('colorHex', '').lower() == '#d48806' and installed:
     print('c2 native app: yellow Claude BAMF.com present')
 else:
     print('PROBLEM: create or check yellow Claude BAMF.com (#D48806) in Claude Accounts')
