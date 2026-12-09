@@ -29,21 +29,6 @@ link_shared() {
   done
 }
 
-# User-scope MCP servers live inside ~/.claude.json next to the login, so copy just that key over.
-sync_mcp() {
-  local j; j="$(dir "$1")/.claude.json"
-  [ -f "$HOME/.claude.json" ] || return 0
-  python3 - "$HOME/.claude.json" "$j" <<'PY' || true
-import json, os, sys
-src, dst = sys.argv[1], sys.argv[2]
-s = json.load(open(src))
-d = json.load(open(dst)) if os.path.exists(dst) else {"hasCompletedOnboarding": True}
-if d.get("mcpServers") != s.get("mcpServers", {}):
-    d["mcpServers"] = s.get("mcpServers", {})
-    tmp = dst + ".tmp"; json.dump(d, open(tmp, "w"), indent=2); os.replace(tmp, dst)
-PY
-}
-
 # Links this account opens go to its own Chrome, never the main account's browser.
 use_own_browser() {
   local d bin; d="$(dir "$1")"; bin="$d/.bin"; mkdir -p "$bin"
@@ -51,12 +36,13 @@ use_own_browser() {
   export CLAUDE_ACCT_CHROME="$d/chrome" BROWSER="$bin/open" PATH="$bin:$PATH"
 }
 
-prep() { need "$1"; link_shared "$1"; sync_mcp "$1"; use_own_browser "$1"; }
+prep() { need "$1"; link_shared "$1"; use_own_browser "$1"; }
 
 cmd="${1:-list}"; shift || true
 case "$cmd" in
   add)    [ -n "${1:-}" ] || { echo "usage: claude-acct add <name>" >&2; exit 1; }
-          mkdir -p "$(dir "$1")"; prep "$1"; echo "account '$1' ready at $(dir "$1")"
+          if [ -d "$(dir "$1")" ]; then echo "account '$1' already exists; left its login and sessions untouched"; exit 0; fi
+          mkdir -m 700 -p "$(dir "$1")"; prep "$1"; echo "account '$1' ready at $(dir "$1")"
           echo "sign in with: claude-acct login $1" ;;
   login)  prep "$1"; log="$(dir "$1")/.login.log"; : > "$log"
           # Claude opens the sign-in page in the default browser itself, so watch its output for the
